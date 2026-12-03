@@ -831,14 +831,14 @@ export const register: Register = on => {
                   <Text wrap="truncate-end" bold={s.isThis}>
                     {s.title}
                   </Text>
-                  {plainBar(
+                  {thinBar(
                     Box,
                     Text,
                     `c-ctx-${s.id}`,
                     s.context !== undefined ? s.context / (s.window ?? Math.max(s.context, 1)) : 0,
                     over ? COLOR_HOT : s.isThis ? COLOR_THIS : COLOR_BAR,
                   )}
-                  {plainBar(
+                  {thinBar(
                     Box,
                     Text,
                     `c-cache-${s.id}`,
