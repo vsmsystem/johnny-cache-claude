@@ -797,6 +797,14 @@ export const register: Register = on => {
                       isWarm ? COLOR_CACHE : COLOR_CACHE_COLD,
                     )}
                   </Box>
+                  {s.isOtherFolder && (
+                    <Button
+                      key={`c-git-${s.id}`}
+                      label={t.git}
+                      variant={s.inSourceControl ? 'primary' : 'secondary'}
+                      onPress={() => toggleSourceControl($, s)}
+                    />
+                  )}
                   {showWarm && <Button key={`warm-${s.id}`} label="↻" onPress={() => warm($, s)} />}
                 </Box>
               )
