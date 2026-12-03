@@ -845,8 +845,7 @@ export const register: Register = on => {
                   `${over ? `${t.openNew} · ` : `${t.context} `}${s.window ? `${tokens(s.context)} / ${tokens(s.window)}` : tokens(s.context)}`,
                   over ? COLOR_HOT : COLOR_BAR,
                 )}
-              {s.cacheExpiresAt !== undefined &&
-                thinBar(
+              {thinBar(
                   Box,
                   Text,
                   `cache-${s.id}`,
