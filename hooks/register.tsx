@@ -800,9 +800,19 @@ export const register: Register = on => {
                       : t.coldShort
               const showWarm = s.status === 'idle' && isWarm && !isWarming
               const dot = s.status === 'busy' ? '●' : '○'
+              const border = s.isThis ? COLOR_THIS : s.status !== 'idle' ? 'success' : isWarm ? 'subtle' : 'inactive'
 
               return (
-                <Box key={`row-${s.id}`} flexDirection="row" alignItems="flex-end">
+                <Box
+                  key={`row-${s.id}`}
+                  flexDirection="row"
+                  alignItems="flex-end"
+                  borderStyle="round"
+                  borderColor={border}
+                  borderDimColor={!s.isThis && s.status === 'idle' && !isWarm}
+                  paddingX={1}
+                  marginBottom={1}
+                >
                   <Box flexGrow={1} minWidth={0} flexDirection="column">
                     <Progress
                       label={`${dot} ${s.title}${s.isThis ? ` (${t.thisSession})` : ''}`}
