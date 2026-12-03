@@ -655,7 +655,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const { Box, Text, Button, Progress } = $.ui.resolve(e)
     const p = await read($, panel)
     const warm1 = await read($, warming)
     const now = await $.clock.now()
@@ -677,66 +677,74 @@ export const register: Register = on => {
     )
 
     if (isCompact) {
-      const five = reading(p.limits, 'five_hour')
-      const week = reading(p.limits, 'seven_day')
-      const top = [
-        five !== undefined ? `5h ${Math.round(five)}%` : undefined,
-        week !== undefined ? `${t.week} ${Math.round(week)}%` : undefined,
-        p.month && cfg.price ? money(p.month.weekPct * unit, cfg) : undefined,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-
       return (
         <Box flexDirection="column">
-          <Box flexDirection="row">
-            <Box flexGrow={1} minWidth={0}>
-              <Text wrap="truncate-end">{top || t.limitsLater}</Text>
-            </Box>
-            <Button
-              key="toggle-view"
-              label={t.fullView}
-              onPress={() => toggleCompact($)}
+          {toggle}
+          {p.limits.length === 0 && (
+            <Text dimColor wrap="truncate-end">
+              {t.limitsLater}
+            </Text>
+          )}
+          {p.limits.map(l => (
+            <Progress
+              key={`c-limit-${l.kind}`}
+              label={l.kind === 'five_hour' ? '5h' : l.kind === 'seven_day' ? t.week : l.kind}
+              value={l.percentUsed}
+              max={100}
+              valueText={`${Math.round(l.percentUsed)}%${l.resetsAt ? ` · ${resetTime(l.resetsAt, now, cfg.lang)}` : ''}`}
+              color={l.percentUsed >= 80 ? COLOR_HOT : COLOR_BAR}
             />
-          </Box>
+          ))}
+          {p.month && cfg.price && (
+            <Progress
+              key="c-money"
+              label={cfg.currency}
+              value={p.month.weekPct * unit}
+              max={cfg.price}
+              valueText={`${money(p.month.weekPct * unit, cfg)} / ${money(cfg.price, cfg)}`}
+              color={COLOR_MONEY}
+            />
+          )}
           {p.error && (
             <Text color="error" wrap="truncate-end">
               {p.error}
             </Text>
           )}
-          {p.sessions.map(s => {
-            const left = s.cacheExpiresAt !== undefined ? s.cacheExpiresAt - now : undefined
-            const isWarm = left !== undefined && left > 0
-            const isWarming = warm1.includes(s.id)
-            const over = s.context !== undefined && s.context > cfg.contextLimit
-            const ctx =
-              s.context !== undefined && s.window ? `${Math.round((s.context / s.window) * 100)}%` : ''
-            const cache =
-              s.status === 'busy'
-                ? '●'
-                : isWarming
-                  ? '…'
-                  : isWarm
-                    ? `${Math.ceil((left ?? 0) / 60_000)}m`
-                    : t.coldShort
-            const showWarm = s.status === 'idle' && isWarm && !isWarming
-            const dot = s.status === 'busy' ? '●' : '○'
-            const dotColor = s.isThis ? COLOR_THIS : s.status === 'busy' ? 'success' : 'inactive'
+          <Box marginTop={1} flexDirection="column">
+            {p.sessions.map(s => {
+              const left = s.cacheExpiresAt !== undefined ? s.cacheExpiresAt - now : undefined
+              const isWarm = left !== undefined && left > 0
+              const isWarming = warm1.includes(s.id)
+              const over = s.context !== undefined && s.context > cfg.contextLimit
+              const ctxPct =
+                s.context !== undefined && s.window ? Math.round((s.context / s.window) * 100) : undefined
+              const cache =
+                s.status === 'busy'
+                  ? t.working
+                  : isWarming
+                    ? t.warmingUp
+                    : isWarm
+                      ? `${Math.ceil((left ?? 0) / 60_000)}m`
+                      : t.coldShort
+              const showWarm = s.status === 'idle' && isWarm && !isWarming
+              const dot = s.status === 'busy' ? '●' : '○'
 
-            return (
-              <Box key={`row-${s.id}`} flexDirection="row">
-                <Text color={dotColor}>{`${dot} `}</Text>
-                <Box flexGrow={1} minWidth={0}>
-                  <Text wrap="truncate-end" bold={s.isThis}>
-                    {s.title}
-                  </Text>
+              return (
+                <Box key={`row-${s.id}`} flexDirection="row" alignItems="flex-end">
+                  <Box flexGrow={1} minWidth={0}>
+                    <Progress
+                      label={`${dot} ${s.title}${s.isThis ? ` (${t.thisSession})` : ''}`}
+                      value={s.context ?? 0}
+                      max={s.window ?? Math.max(s.context ?? 1, 1)}
+                      valueText={`${ctxPct !== undefined ? `${ctxPct}%` : '—'} · ${cache}`}
+                      color={over ? COLOR_HOT : s.isThis ? COLOR_THIS : COLOR_BAR}
+                    />
+                  </Box>
+                  {showWarm && <Button key={`warm-${s.id}`} label="↻" onPress={() => warm($, s)} />}
                 </Box>
-                <Text color={over ? COLOR_HOT : undefined}>{` ${ctx}`}</Text>
-                <Text dimColor>{` ${cache} `}</Text>
-                {showWarm && <Button key={`warm-${s.id}`} label="↻" onPress={() => warm($, s)} />}
-              </Box>
-            )
-          })}
+              )
+            })}
+          </Box>
         </Box>
       )
     }
