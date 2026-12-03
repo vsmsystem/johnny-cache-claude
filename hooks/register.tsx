@@ -667,18 +667,20 @@ const LINE = '━'.repeat(300)
 const BLANK = ' '.repeat(300)
 const HALF = '▀'.repeat(300)
 
+const BAR_PX = 6
+
 function svgBars(top: number, topColor: string, bottom: number, bottomColor: string): string {
   const a = Math.round(Math.min(1, Math.max(0, top)) * 1000)
   const b = Math.round(Math.min(1, Math.max(0, bottom)) * 1000)
   const rect = (x: number, y: number, w: number, c: string) =>
-    w > 0 ? `<rect x="${x}" y="${y}" width="${w}" height="4" rx="2" fill="${c}"/>` : ''
+    w > 0 ? `<rect x="${x}" y="${y}" width="${w}" height="${BAR_PX}" rx="3" fill="${c}"/>` : ''
 
   return [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="8" viewBox="0 0 1000 8" preserveAspectRatio="none">',
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="${BAR_PX * 2}" viewBox="0 0 1000 ${BAR_PX * 2}" preserveAspectRatio="none">`,
     rect(0, 0, 1000, COLOR_TRACK),
-    rect(0, 4, 1000, COLOR_TRACK),
+    rect(0, BAR_PX, 1000, COLOR_TRACK),
     rect(0, 0, a, topColor),
-    rect(0, 4, b, bottomColor),
+    rect(0, BAR_PX, b, bottomColor),
     '</svg>',
   ].join('')
 }
@@ -878,7 +880,7 @@ export const register: Register = on => {
                     <Box key={`c-bars-${s.id}`} marginY={0}>
                       <Svg
                         alt={`${s.title}: context and cache`}
-                        height={8}
+                        height={BAR_PX * 2}
                         source={svgBars(
                           s.context !== undefined ? s.context / (s.window ?? Math.max(s.context, 1)) : 0,
                           over ? COLOR_HOT : s.isThis ? COLOR_THIS : COLOR_BAR,
