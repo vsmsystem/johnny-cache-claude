@@ -664,6 +664,22 @@ function bar(Box: any, Text: any, key: string, fraction: number, label: string, 
 }
 
 const LINE = '━'.repeat(300)
+const BLANK = ' '.repeat(300)
+
+function plainBar(Box: any, Text: any, key: string, fraction: number, color: string) {
+  const v = Math.min(1, Math.max(0, fraction))
+
+  return (
+    <Box key={key} flexDirection="row" width="100%">
+      <Box width={`${Math.round(v * 100)}%`} flexShrink={0} overflow="hidden" backgroundColor={color}>
+        <Text wrap="clip">{BLANK}</Text>
+      </Box>
+      <Box flexGrow={1} minWidth={0} overflow="hidden" backgroundColor={COLOR_TRACK}>
+        <Text wrap="clip">{BLANK}</Text>
+      </Box>
+    </Box>
+  )
+}
 
 function thinBar(Box: any, Text: any, key: string, fraction: number, color: string) {
   const v = Math.min(1, Math.max(0, fraction))
@@ -805,32 +821,32 @@ export const register: Register = on => {
               return (
                 <Box
                   key={`row-${s.id}`}
-                  flexDirection="row"
-                  alignItems="flex-end"
+                  flexDirection="column"
                   borderStyle="round"
                   borderColor={border}
                   borderDimColor={!s.isThis && s.status === 'idle' && !isWarm}
                   paddingX={1}
                   marginBottom={1}
                 >
-                  <Box flexGrow={1} minWidth={0} flexDirection="column">
-                    <Progress
-                      label={`${dot} ${s.title}${s.isThis ? ` (${t.thisSession})` : ''}`}
-                      value={s.context ?? 0}
-                      max={s.window ?? Math.max(s.context ?? 1, 1)}
-                      valueText={ctxPct !== undefined ? `${ctxPct}%` : '—'}
-                      color={over ? COLOR_HOT : s.isThis ? COLOR_THIS : COLOR_BAR}
-                    />
-                    <Progress
-                      label="cache"
-                      value={isWarm ? 1 - (left ?? 0) / CACHE_MS : 1}
-                      max={1}
-                      valueText={cache}
-                      color={isWarm ? COLOR_CACHE : COLOR_CACHE_COLD}
-                    />
-                  </Box>
+                  <Text wrap="truncate-end" bold={s.isThis}>
+                    {s.title}
+                  </Text>
+                  {plainBar(
+                    Box,
+                    Text,
+                    `c-ctx-${s.id}`,
+                    s.context !== undefined ? s.context / (s.window ?? Math.max(s.context, 1)) : 0,
+                    over ? COLOR_HOT : s.isThis ? COLOR_THIS : COLOR_BAR,
+                  )}
+                  {plainBar(
+                    Box,
+                    Text,
+                    `c-cache-${s.id}`,
+                    isWarm ? 1 - (left ?? 0) / CACHE_MS : 1,
+                    isWarm ? COLOR_CACHE : COLOR_CACHE_COLD,
+                  )}
                   {(s.isOtherFolder || showWarm || !s.isThis) && (
-                    <Box flexDirection="row" flexShrink={0} columnGap={1} marginLeft={1}>
+                    <Box flexDirection="row" columnGap={1} marginTop={1}>
                       {!s.isThis && (
                         <Button
                           key={`c-open-${s.id}`}
