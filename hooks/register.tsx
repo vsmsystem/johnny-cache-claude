@@ -55,6 +55,8 @@ const TEXT = {
     cold: 'cache cold',
     warm: 'Warm',
     git: 'Git',
+    open: 'Open',
+    openFailed: (r: string) => `Could not open the session tab: ${r}`,
     ofWeek: 'of the week',
     of5h: 'of 5h',
     noValue: 'value —',
@@ -98,6 +100,8 @@ const TEXT = {
     cold: 'cache frio',
     warm: 'Aquecer',
     git: 'Git',
+    open: 'Abrir',
+    openFailed: (r: string) => `Não deu para abrir a aba da sessão: ${r}`,
     ofWeek: 'da semana',
     of5h: 'das 5h',
     noValue: 'valor —',
@@ -575,6 +579,24 @@ async function toggleSourceControl($: any, s: Session): Promise<void> {
   void refresh($)
 }
 
+const OPEN_URL = [
+  'url="$1"',
+  'if [ -x /mnt/c/Windows/explorer.exe ]; then /mnt/c/Windows/explorer.exe "$url"; exit 0; fi',
+  'if [ "$(uname)" = Darwin ]; then exec open "$url"; fi',
+  'code --open-url "$url" 2>/dev/null || exec xdg-open "$url"',
+].join('\n')
+
+async function openSessionTab($: any, s: Session): Promise<void> {
+  const t = TEXT[(await config($)).lang]
+  try {
+    const url = `vscode://anthropic.claude-code/open?session=${encodeURIComponent(s.id)}`
+    const r = await $.process.run(['sh', '-c', OPEN_URL, 'sh', url])
+    if (r.exitCode !== 0) throw new Error((r.stderr || r.stdout).slice(0, 120))
+  } catch (err) {
+    $.ui.toast(t.openFailed(String(err).slice(0, 120)))
+  }
+}
+
 async function toggleCompact($: any): Promise<void> {
   const next = !((await $.store.get('compact')) === true)
   await $.store.set('compact', next)
@@ -797,8 +819,16 @@ export const register: Register = on => {
                       isWarm ? COLOR_CACHE : COLOR_CACHE_COLD,
                     )}
                   </Box>
-                  {(s.isOtherFolder || showWarm) && (
+                  {(s.isOtherFolder || showWarm || !s.isThis) && (
                     <Box flexDirection="row" flexShrink={0} columnGap={1} marginLeft={1}>
+                      {!s.isThis && (
+                        <Button
+                          key={`c-open-${s.id}`}
+                          label="↗"
+                          variant="secondary"
+                          onPress={() => openSessionTab($, s)}
+                        />
+                      )}
                       {s.isOtherFolder && (
                         <Button
                           key={`c-git-${s.id}`}
@@ -921,6 +951,14 @@ export const register: Register = on => {
                 <Box flexGrow={1}>
                   <Text wrap="truncate-end">{cache}</Text>
                 </Box>
+                {!s.isThis && (
+                  <Button
+                    key={`open-${s.id}`}
+                    label={t.open}
+                    variant="secondary"
+                    onPress={() => openSessionTab($, s)}
+                  />
+                )}
                 {s.isOtherFolder && (
                   <Button
                     key={`git-${s.id}`}
