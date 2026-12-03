@@ -818,16 +818,16 @@ export const register: Register = on => {
                       label={`${dot} ${s.title}${s.isThis ? ` (${t.thisSession})` : ''}`}
                       value={s.context ?? 0}
                       max={s.window ?? Math.max(s.context ?? 1, 1)}
-                      valueText={`${ctxPct !== undefined ? `${ctxPct}%` : '—'} · ${cache}`}
+                      valueText={ctxPct !== undefined ? `${ctxPct}%` : '—'}
                       color={over ? COLOR_HOT : s.isThis ? COLOR_THIS : COLOR_BAR}
                     />
-                    {thinBar(
-                      Box,
-                      Text,
-                      `c-cache-${s.id}`,
-                      isWarm ? 1 - (left ?? 0) / CACHE_MS : 1,
-                      isWarm ? COLOR_CACHE : COLOR_CACHE_COLD,
-                    )}
+                    <Progress
+                      label="cache"
+                      value={isWarm ? 1 - (left ?? 0) / CACHE_MS : 1}
+                      max={1}
+                      valueText={cache}
+                      color={isWarm ? COLOR_CACHE : COLOR_CACHE_COLD}
+                    />
                   </Box>
                   {(s.isOtherFolder || showWarm || !s.isThis) && (
                     <Box flexDirection="row" flexShrink={0} columnGap={1} marginLeft={1}>
