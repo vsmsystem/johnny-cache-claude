@@ -731,7 +731,7 @@ export const register: Register = on => {
 
               return (
                 <Box key={`row-${s.id}`} flexDirection="row" alignItems="flex-end">
-                  <Box flexGrow={1} minWidth={0}>
+                  <Box flexGrow={1} minWidth={0} flexDirection="column">
                     <Progress
                       label={`${dot} ${s.title}${s.isThis ? ` (${t.thisSession})` : ''}`}
                       value={s.context ?? 0}
@@ -739,6 +739,13 @@ export const register: Register = on => {
                       valueText={`${ctxPct !== undefined ? `${ctxPct}%` : '—'} · ${cache}`}
                       color={over ? COLOR_HOT : s.isThis ? COLOR_THIS : COLOR_BAR}
                     />
+                    {thinBar(
+                      Box,
+                      Text,
+                      `c-cache-${s.id}`,
+                      isWarm ? 1 - (left ?? 0) / CACHE_MS : 1,
+                      isWarm ? COLOR_CACHE : COLOR_CACHE_COLD,
+                    )}
                   </Box>
                   {showWarm && <Button key={`warm-${s.id}`} label="↻" onPress={() => warm($, s)} />}
                 </Box>
