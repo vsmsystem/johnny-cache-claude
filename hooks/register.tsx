@@ -667,6 +667,22 @@ const LINE = '━'.repeat(300)
 const BLANK = ' '.repeat(300)
 const HALF = '▀'.repeat(300)
 
+function svgBars(top: number, topColor: string, bottom: number, bottomColor: string): string {
+  const a = Math.round(Math.min(1, Math.max(0, top)) * 1000)
+  const b = Math.round(Math.min(1, Math.max(0, bottom)) * 1000)
+  const rect = (x: number, y: number, w: number, c: string) =>
+    w > 0 ? `<rect x="${x}" y="${y}" width="${w}" height="4" rx="2" fill="${c}"/>` : ''
+
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="8" viewBox="0 0 1000 8" preserveAspectRatio="none">',
+    rect(0, 0, 1000, COLOR_TRACK),
+    rect(0, 4, 1000, COLOR_TRACK),
+    rect(0, 0, a, topColor),
+    rect(0, 4, b, bottomColor),
+    '</svg>',
+  ].join('')
+}
+
 function doubleBar(Box: any, Text: any, key: string, top: number, topColor: string, bottom: number, bottomColor: string) {
   const a = Math.min(1, Math.max(0, top))
   const b = Math.min(1, Math.max(0, bottom))
@@ -768,7 +784,9 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Progress } = $.ui.resolve(e)
+    const table: any = $.ui.resolve(e)
+    const { Box, Text, Button, Progress } = table
+    const Svg = table.Svg
     const p = await read($, panel)
     const warm1 = await read($, warming)
     const now = await $.clock.now()
@@ -856,7 +874,20 @@ export const register: Register = on => {
                   <Text wrap="truncate-end" bold={s.isThis}>
                     {s.title}
                   </Text>
-                  {doubleBar(
+                  {Svg ? (
+                    <Box key={`c-bars-${s.id}`} marginY={0}>
+                      <Svg
+                        alt={`${s.title}: context and cache`}
+                        height={8}
+                        source={svgBars(
+                          s.context !== undefined ? s.context / (s.window ?? Math.max(s.context, 1)) : 0,
+                          over ? COLOR_HOT : s.isThis ? COLOR_THIS : COLOR_BAR,
+                          isWarm ? 1 - (left ?? 0) / CACHE_MS : 1,
+                          isWarm ? COLOR_CACHE : COLOR_CACHE_COLD,
+                        )}
+                      />
+                    </Box>
+                  ) : doubleBar(
                     Box,
                     Text,
                     `c-bars-${s.id}`,
