@@ -665,6 +665,31 @@ function bar(Box: any, Text: any, key: string, fraction: number, label: string, 
 
 const LINE = '━'.repeat(300)
 const BLANK = ' '.repeat(300)
+const HALF = '▀'.repeat(300)
+
+function doubleBar(Box: any, Text: any, key: string, top: number, topColor: string, bottom: number, bottomColor: string) {
+  const a = Math.min(1, Math.max(0, top))
+  const b = Math.min(1, Math.max(0, bottom))
+  const cuts = [...new Set([0, a, b, 1].map(x => Math.round(x * 100)))].sort((x, y) => x - y)
+  const parts = cuts.slice(1).map((end, i) => {
+    const start = cuts[i] ?? 0
+    const mid = (start + end) / 200
+
+    return { start, end, fg: mid < a ? topColor : COLOR_TRACK, bg: mid < b ? bottomColor : COLOR_TRACK }
+  })
+
+  return (
+    <Box key={key} flexDirection="row" width="100%">
+      {parts.map((part, i) => (
+        <Box key={`${key}-${i}`} width={`${part.end - part.start}%`} flexShrink={0} overflow="hidden">
+          <Text color={part.fg} backgroundColor={part.bg} wrap="clip">
+            {HALF}
+          </Text>
+        </Box>
+      ))}
+    </Box>
+  )
+}
 
 function plainBar(Box: any, Text: any, key: string, fraction: number, color: string) {
   const v = Math.min(1, Math.max(0, fraction))
@@ -831,17 +856,12 @@ export const register: Register = on => {
                   <Text wrap="truncate-end" bold={s.isThis}>
                     {s.title}
                   </Text>
-                  {thinBar(
+                  {doubleBar(
                     Box,
                     Text,
-                    `c-ctx-${s.id}`,
+                    `c-bars-${s.id}`,
                     s.context !== undefined ? s.context / (s.window ?? Math.max(s.context, 1)) : 0,
                     over ? COLOR_HOT : s.isThis ? COLOR_THIS : COLOR_BAR,
-                  )}
-                  {thinBar(
-                    Box,
-                    Text,
-                    `c-cache-${s.id}`,
                     isWarm ? 1 - (left ?? 0) / CACHE_MS : 1,
                     isWarm ? COLOR_CACHE : COLOR_CACHE_COLD,
                   )}
