@@ -36,6 +36,7 @@ declare module 'claude-code' {
     'johnny-cache': {
       panel: Shaped<Panel | null>
       warming: Shaped<string[]>
+      compact: Shaped<boolean>
     }
   }
 }

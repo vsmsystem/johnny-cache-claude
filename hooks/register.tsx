@@ -25,6 +25,9 @@ const panel = atom({ plugin: 'johnny-cache', key: 'panel' } as const, null, {
 const warming = atom({ plugin: 'johnny-cache', key: 'warming' } as const, [], {
   shape: 'warming-1',
 })
+const compact = atom({ plugin: 'johnny-cache', key: 'compact' } as const, false, {
+  shape: 'compact-1',
+})
 
 type Lang = 'en' | 'pt'
 
@@ -73,6 +76,10 @@ const TEXT = {
     before: 'before the panel',
     months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
     days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+    compactView: 'Compact',
+    fullView: 'Full',
+    week: 'wk',
+    coldShort: 'cold',
     cmdOpen: 'Open the sessions panel (limits, context, value and cache)',
     cmdConfig: 'Set language, plan price, currency and context limit',
   },
@@ -111,6 +118,10 @@ const TEXT = {
     before: 'antes do painel',
     months: ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'],
     days: ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'],
+    compactView: 'Compacto',
+    fullView: 'Completo',
+    week: 'sem',
+    coldShort: 'frio',
     cmdOpen: 'Abre o painel de sessões (limites, contexto, valor e cache)',
     cmdConfig: 'Define idioma, preço do plano, moeda e limite de contexto',
   },
@@ -514,6 +525,12 @@ async function addToSourceControl($: any, s: Session): Promise<void> {
   }
 }
 
+async function toggleCompact($: any): Promise<void> {
+  const next = !((await $.store.get('compact')) === true)
+  await $.store.set('compact', next)
+  await update($, compact, () => next)
+}
+
 async function openPanel($: any): Promise<void> {
   const t = TEXT[(await config($)).lang]
   await $.ui.open({ id: PANE, title: t.title })
@@ -601,6 +618,8 @@ export const register: Register = on => {
     const t = TEXT[cfg.lang]
     await $.command.register({ name: 'johnny-cache', description: t.cmdOpen })
     await $.command.register({ name: 'johnny-cache-config', description: t.cmdConfig })
+    const stored = (await $.store.get('compact')) === true
+    await update($, compact, () => stored)
     void $.ui.open({ id: PANE, title: t.title })
     timer?.cancel()
     timer = $.clock.every(REFRESH_MS, () => void refresh($))
@@ -646,8 +665,85 @@ export const register: Register = on => {
 
     if (!p) return <Text dimColor>{t.loading}</Text>
 
+    const isCompact = await read($, compact)
+    const toggle = (
+      <Box flexDirection="row" justifyContent="flex-end">
+        <Button
+          key="toggle-view"
+          label={isCompact ? t.fullView : t.compactView}
+          onPress={() => toggleCompact($)}
+        />
+      </Box>
+    )
+
+    if (isCompact) {
+      const five = reading(p.limits, 'five_hour')
+      const week = reading(p.limits, 'seven_day')
+      const top = [
+        five !== undefined ? `5h ${Math.round(five)}%` : undefined,
+        week !== undefined ? `${t.week} ${Math.round(week)}%` : undefined,
+        p.month && cfg.price ? money(p.month.weekPct * unit, cfg) : undefined,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+
+      return (
+        <Box flexDirection="column">
+          <Box flexDirection="row">
+            <Box flexGrow={1} minWidth={0}>
+              <Text wrap="truncate-end">{top || t.limitsLater}</Text>
+            </Box>
+            <Button
+              key="toggle-view"
+              label={t.fullView}
+              onPress={() => toggleCompact($)}
+            />
+          </Box>
+          {p.error && (
+            <Text color="error" wrap="truncate-end">
+              {p.error}
+            </Text>
+          )}
+          {p.sessions.map(s => {
+            const left = s.cacheExpiresAt !== undefined ? s.cacheExpiresAt - now : undefined
+            const isWarm = left !== undefined && left > 0
+            const isWarming = warm1.includes(s.id)
+            const over = s.context !== undefined && s.context > cfg.contextLimit
+            const ctx =
+              s.context !== undefined && s.window ? `${Math.round((s.context / s.window) * 100)}%` : ''
+            const cache =
+              s.status === 'busy'
+                ? '●'
+                : isWarming
+                  ? '…'
+                  : isWarm
+                    ? `${Math.ceil((left ?? 0) / 60_000)}m`
+                    : t.coldShort
+            const showWarm = s.status === 'idle' && isWarm && !isWarming
+            const dot = s.status === 'busy' ? '●' : '○'
+            const dotColor = s.isThis ? COLOR_THIS : s.status === 'busy' ? 'success' : 'inactive'
+
+            return (
+              <Box key={`row-${s.id}`} flexDirection="row">
+                <Text color={dotColor}>{`${dot} `}</Text>
+                <Box flexGrow={1} minWidth={0}>
+                  <Text wrap="truncate-end" bold={s.isThis}>
+                    {s.title}
+                  </Text>
+                </Box>
+                <Text color={over ? COLOR_HOT : undefined}>{` ${ctx}`}</Text>
+                <Text dimColor>{` ${cache} `}</Text>
+                {showWarm && <Button key={`warm-${s.id}`} label="↻" onPress={() => warm($, s)} />}
+              </Box>
+            )
+          })}
+        </Box>
+      )
+    }
+
     return (
       <Box flexDirection="column">
+        {toggle}
         <Box flexDirection="column" marginBottom={1}>
           {p.limits.length === 0 && (
             <Text dimColor wrap="truncate-end">
