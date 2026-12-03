@@ -1,0 +1,20 @@
+{
+  "name": "johnny-cache",
+  "version": "0.1.0",
+  "description": "A side panel for Claude Code: your 5-hour and weekly limits, every open session with its context, cost share and prompt-cache timer, and a button to keep a cache warm.",
+  "author": {
+    "name": "Valdecir Merli",
+    "url": "https://github.com/vsmsystem"
+  },
+  "homepage": "https://github.com/vsmsystem/johnny-cache-claude",
+  "repository": "https://github.com/vsmsystem/johnny-cache-claude",
+  "license": "MIT",
+  "keywords": [
+    "sessions",
+    "prompt-cache",
+    "usage",
+    "limits",
+    "panel"
+  ],
+  "types": "./types/index.d.ts"
+}

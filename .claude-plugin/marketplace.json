@@ -1,0 +1,14 @@
+{
+  "name": "johnny-cache-claude",
+  "description": "Johnny Cache: a sessions, limits and prompt-cache panel for Claude Code.",
+  "owner": {
+    "name": "Valdecir Merli"
+  },
+  "plugins": [
+    {
+      "name": "johnny-cache",
+      "source": "./",
+      "description": "A side panel for Claude Code: your 5-hour and weekly limits, every open session with its context, cost share and prompt-cache timer, and a button to keep a cache warm."
+    }
+  ]
+}

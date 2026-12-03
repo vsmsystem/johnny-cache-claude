@@ -1,0 +1,41 @@
+export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
+
+export type Session = {
+  id: string
+  name: string
+  title: string
+  status: 'busy' | 'waiting' | 'idle'
+  isThis: boolean
+  cwd: string
+  isOtherFolder: boolean
+  branch?: string
+  context?: number
+  window?: number
+  weekPct?: number
+  fiveHourPct?: number
+  cacheExpiresAt?: number
+}
+
+export type Month = {
+  label: string
+  weekPct: number
+  todayPct: number
+  previous?: { label: string; weekPct: number }
+}
+
+export type Panel = {
+  limits: Limit[]
+  month?: Month
+  sessions: Session[]
+  updatedAt: number
+  error?: string
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'johnny-cache': {
+      panel: Shaped<Panel | null>
+      warming: Shaped<string[]>
+    }
+  }
+}
