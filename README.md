@@ -16,9 +16,12 @@ A side panel for [Claude Code](https://code.claude.com) that shows, at a glance,
 - A thin **cache timer** bar: empty right after the session replies, full when the cache has gone cold, then grey.
 - The session's **share of your weekly limit** (and of the 5-hour one), and its value in your currency if you set a price.
 - A **Warm** button, shown only when the session is idle and its cache is still warm. It sends that session a tiny message so the cache is read again and stays alive. Use it when you will be back within the hour; letting it go cold overnight is cheaper.
-- A **Git** button, shown when a session works in another folder: it adds that folder to VS Code's Source Control so you can see what it is changing.
+- An **Open** button that jumps to that session's tab in VS Code (it reuses the tab if it is open; it never opens the same session twice).
+- A **Git** button, shown when a session works in another folder (a git worktree). Grey adds that folder to the VS Code window, so Source Control shows what the session is changing; blue removes it again. Nothing is deleted from disk.
 
 The border colour tells the state: purple is the session you are in, green is working, grey is idle with a warm cache, dim is cold.
+
+**Compact view.** The **Compact** button at the top turns each card into just the session's name, two thin bars glued together (context on top, cache timer below) and the buttons. Handy when the panel is narrow. **Full** brings the details back; the choice is remembered across sessions.
 
 ## Install
 
