@@ -20,7 +20,7 @@ const COLOR_CACHE = '#9a4510'
 const COLOR_CACHE_COLD = '#55555a'
 
 const panel = atom({ plugin: 'johnny-cache', key: 'panel' } as const, null, {
-  shape: 'panel-1',
+  shape: 'panel-2',
 })
 const warming = atom({ plugin: 'johnny-cache', key: 'warming' } as const, [], {
   shape: 'warming-1',
@@ -71,6 +71,7 @@ const TEXT = {
     warmingOther: (t: string) => `Warming the cache of "${t}".`,
     warmFailed: (t: string, r: string) => `Could not warm "${t}": ${r}`,
     gitAdded: (p: string) => `"${p}" added to Source Control.`,
+    gitRemoved: (p: string) => `"${p}" removed from this window.`,
     gitFailed: (r: string) => `Could not open in VS Code: ${r}`,
     opened: 'Sessions panel opened.',
     before: 'before the panel',
@@ -113,6 +114,7 @@ const TEXT = {
     warmingOther: (t: string) => `Aquecendo o cache de "${t}".`,
     warmFailed: (t: string, r: string) => `Não deu para aquecer "${t}": ${r}`,
     gitAdded: (p: string) => `"${p}" entrou no Controle do código-fonte.`,
+    gitRemoved: (p: string) => `"${p}" saiu desta janela.`,
     gitFailed: (r: string) => `Não deu para abrir no VS Code: ${r}`,
     opened: 'Painel de sessões aberto.',
     before: 'antes do painel',
@@ -182,6 +184,40 @@ const READ_PATHS = [
   '[ -f "$f" ] || exit 0',
   `${REVERSE} | grep -a -o -E '"(file_path|command|path|notebook_path)":"[^"]{0,400}' | head -80`,
 ].join('\n')
+
+const FIND_WORKSPACES = [
+  'ls -1t /mnt/c/Users/*/AppData/Roaming/Code/Workspaces/*/workspace.json \\',
+  '  "$HOME/.config/Code/Workspaces"/*/workspace.json \\',
+  '  "$HOME/Library/Application Support/Code/Workspaces"/*/workspace.json 2>/dev/null | head -20',
+].join('\n')
+
+type Workspace = { file: string; data: any; folders: string[] }
+
+function folderPath(entry: any): string | undefined {
+  if (typeof entry?.path === 'string') return entry.path
+  if (typeof entry?.uri !== 'string') return undefined
+  const m = /^[a-z-]+:\/\/[^/]*(\/.*)$/.exec(entry.uri)
+
+  return m ? decodeURIComponent(m[1] ?? '') : undefined
+}
+
+async function findWorkspace($: any, cwd: string): Promise<Workspace | undefined> {
+  const list = await $.process.run(['sh', '-c', FIND_WORKSPACES])
+  for (const file of list.stdout.split('\n').filter(Boolean)) {
+    const r = await $.process.run(['cat', file])
+    if (r.exitCode !== 0) continue
+    let data: any
+    try {
+      data = JSON.parse(r.stdout)
+    } catch {
+      continue
+    }
+    const folders = ((data?.folders ?? []) as any[]).map(folderPath).filter((f): f is string => !!f)
+    if (folders.includes(cwd)) return { file, data, folders }
+  }
+
+  return undefined
+}
 
 function projectFolder(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9]/g, '-')
@@ -427,6 +463,7 @@ async function refresh($: any): Promise<void> {
 
     const thisWindow = usage.context?.window
     const thisCwd = await $.session.cwd()
+    const workspace = await findWorkspace($, thisCwd)
     const sessions: Session[] = []
     for (const a of agents) {
       const folder = projectFolder(a.cwd)
@@ -445,6 +482,7 @@ async function refresh($: any): Promise<void> {
         isThis: a.sessionId === thisId,
         cwd: where,
         isOtherFolder: where !== thisCwd,
+        inSourceControl: where !== thisCwd && (workspace?.folders.includes(where) ?? false),
         branch: branches.get(where),
         context: fresh?.context ?? read1.context,
         window: fresh?.window ?? thisWindow,
@@ -514,15 +552,27 @@ async function warm($: any, s: Session): Promise<void> {
   }
 }
 
-async function addToSourceControl($: any, s: Session): Promise<void> {
+async function toggleSourceControl($: any, s: Session): Promise<void> {
   const t = TEXT[(await config($)).lang]
   try {
-    const r = await $.process.run(['sh', '-c', 'code --add "$1"', 'sh', s.cwd])
-    if (r.exitCode === 0) $.ui.toast(t.gitAdded(s.cwd))
-    else $.ui.toast(t.gitFailed((r.stderr || r.stdout).slice(0, 120)))
+    if (s.inSourceControl) {
+      const ws = await findWorkspace($, await $.session.cwd())
+      if (!ws) throw new Error('workspace file not found')
+      ws.data.folders = (ws.data.folders as any[]).filter(f => folderPath(f) !== s.cwd)
+      const w = await $.process.run(['sh', '-c', 'cat > "$1"', 'sh', ws.file], {
+        stdin: `${JSON.stringify(ws.data, null, '\t')}\n`,
+      })
+      if (w.exitCode !== 0) throw new Error((w.stderr || w.stdout).slice(0, 120))
+      $.ui.toast(t.gitRemoved(s.cwd))
+    } else {
+      const r = await $.process.run(['sh', '-c', 'code --add "$1"', 'sh', s.cwd])
+      if (r.exitCode !== 0) throw new Error((r.stderr || r.stdout).slice(0, 120))
+      $.ui.toast(t.gitAdded(s.cwd))
+    }
   } catch (err) {
     $.ui.toast(t.gitFailed(String(err).slice(0, 120)))
   }
+  void refresh($)
 }
 
 async function toggleCompact($: any): Promise<void> {
@@ -860,7 +910,12 @@ export const register: Register = on => {
                   <Text wrap="truncate-end">{cache}</Text>
                 </Box>
                 {s.isOtherFolder && (
-                  <Button key={`git-${s.id}`} label={t.git} onPress={() => addToSourceControl($, s)} />
+                  <Button
+                    key={`git-${s.id}`}
+                    label={t.git}
+                    variant={s.inSourceControl ? 'primary' : 'secondary'}
+                    onPress={() => toggleSourceControl($, s)}
+                  />
                 )}
                 {showWarm && <Button key={`warm-${s.id}`} label={t.warm} onPress={() => warm($, s)} />}
               </Box>

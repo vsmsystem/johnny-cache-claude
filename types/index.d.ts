@@ -8,6 +8,7 @@ export type Session = {
   isThis: boolean
   cwd: string
   isOtherFolder: boolean
+  inSourceControl: boolean
   branch?: string
   context?: number
   window?: number
