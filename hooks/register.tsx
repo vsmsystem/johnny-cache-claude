@@ -797,15 +797,19 @@ export const register: Register = on => {
                       isWarm ? COLOR_CACHE : COLOR_CACHE_COLD,
                     )}
                   </Box>
-                  {s.isOtherFolder && (
-                    <Button
-                      key={`c-git-${s.id}`}
-                      label={t.git}
-                      variant={s.inSourceControl ? 'primary' : 'secondary'}
-                      onPress={() => toggleSourceControl($, s)}
-                    />
+                  {(s.isOtherFolder || showWarm) && (
+                    <Box flexDirection="row" flexShrink={0} columnGap={1} marginLeft={1}>
+                      {s.isOtherFolder && (
+                        <Button
+                          key={`c-git-${s.id}`}
+                          label={t.git}
+                          variant={s.inSourceControl ? 'primary' : 'secondary'}
+                          onPress={() => toggleSourceControl($, s)}
+                        />
+                      )}
+                      {showWarm && <Button key={`warm-${s.id}`} label="↻" onPress={() => warm($, s)} />}
+                    </Box>
                   )}
-                  {showWarm && <Button key={`warm-${s.id}`} label="↻" onPress={() => warm($, s)} />}
                 </Box>
               )
             })}
