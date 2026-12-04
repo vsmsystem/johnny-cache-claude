@@ -86,6 +86,7 @@ const TEXT = {
     autoOn: (t: string) => `"${t}": the cache will be warmed by itself up to ${AUTO_TIMES} times.`,
     autoOff: (t: string) => `"${t}": automatic warming off.`,
     autoDone: (t: string) => `"${t}": the ${AUTO_TIMES} automatic warmings are done; automatic warming off.`,
+    autoSpent: `auto ${AUTO_TIMES}/${AUTO_TIMES}`,
     autoIn: (m: number) => `auto: next warming in ${m} min`,
     autoNow: 'auto: warming now',
     autoBusy: 'auto: waits for the session to stop',
@@ -140,6 +141,7 @@ const TEXT = {
     autoOn: (t: string) => `"${t}": o cache vai ser aquecido sozinho até ${AUTO_TIMES} vezes.`,
     autoOff: (t: string) => `"${t}": aquecer sozinho desligado.`,
     autoDone: (t: string) => `"${t}": as ${AUTO_TIMES} aquecidas automáticas acabaram; aquecer sozinho desligado.`,
+    autoSpent: `auto ${AUTO_TIMES}/${AUTO_TIMES}`,
     autoIn: (m: number) => `auto: próxima aquecida em ${m} min`,
     autoNow: 'auto: aquecendo agora',
     autoBusy: 'auto: espera a sessão parar',
@@ -588,7 +590,7 @@ async function warm($: any, s: Session): Promise<void> {
 
 async function autoTick($: any, sessions: Session[], now: number): Promise<void> {
   const auto = await read($, autoWarm)
-  const ids = Object.keys(auto)
+  const ids = Object.keys(auto).filter(id => (auto[id] ?? 0) > 0)
   const notes: Record<string, string> = {}
   if (ids.length > 0) {
     const t = TEXT[(await config($)).lang]
@@ -621,8 +623,7 @@ async function autoTick($: any, sessions: Session[], now: number): Promise<void>
       if (!act) continue
       notes[id] = t.autoNow
       const remaining = (auto[id] ?? 1) - 1
-      if (remaining > 0) await update($, autoWarm, a => ({ ...a, [id]: remaining }))
-      else await update($, autoWarm, a => without(a, id))
+      await update($, autoWarm, a => ({ ...a, [id]: remaining }))
       await warm($, s)
       if (remaining === 0) $.ui.toast(t.autoDone(s.title))
     }
@@ -641,6 +642,13 @@ async function autoLog($: any, entry: Record<string, unknown>): Promise<void> {
   await $.store.set('autoLog', [...log, entry].slice(-AUTO_LOG_MAX))
 }
 
+function autoLabel(t: { auto: (n: number) => string; autoSpent: string }, left: number | undefined): string {
+  if (left === undefined) return `☐ ${t.auto(AUTO_TIMES)}`
+  if (left === 0) return `☐ ${t.autoSpent}`
+
+  return `☑ ${t.auto(left)}`
+}
+
 function without(a: Record<string, number>, id: string): Record<string, number> {
   const { [id]: _, ...rest } = a
   return rest
@@ -649,7 +657,7 @@ function without(a: Record<string, number>, id: string): Record<string, number> 
 async function toggleAuto($: any, s: Session): Promise<void> {
   const t = TEXT[(await config($)).lang]
   const auto = await read($, autoWarm)
-  if (auto[s.id]) {
+  if ((auto[s.id] ?? 0) > 0) {
     await update($, autoWarm, a => without(a, s.id))
     $.ui.toast(t.autoOff(s.title))
   } else {
@@ -1023,13 +1031,13 @@ export const register: Register = on => {
                       {showWarm && <Button key={`warm-${s.id}`} label="↻" onPress={() => warm($, s)} />}
                       <Button
                         key={`auto-${s.id}`}
-                        label={auto1[s.id] ? `☑ ${t.auto(auto1[s.id] ?? 0)}` : `☐ ${t.auto(AUTO_TIMES)}`}
-                        variant={auto1[s.id] ? 'primary' : 'secondary'}
+                        label={autoLabel(t, auto1[s.id])}
+                        variant={(auto1[s.id] ?? 0) > 0 ? 'primary' : 'secondary'}
                         onPress={() => toggleAuto($, s)}
                       />
                     </Box>
                   }
-                  {auto1[s.id] !== undefined && note1[s.id] && (
+                  {(auto1[s.id] ?? 0) > 0 && note1[s.id] && (
                     <Text dimColor wrap="truncate-end">
                       {note1[s.id]}
                     </Text>
@@ -1164,12 +1172,12 @@ export const register: Register = on => {
                 {showWarm && <Button key={`warm-${s.id}`} label={t.warm} onPress={() => warm($, s)} />}
                 <Button
                   key={`auto-${s.id}`}
-                  label={auto1[s.id] ? `☑ ${t.auto(auto1[s.id] ?? 0)}` : `☐ ${t.auto(AUTO_TIMES)}`}
-                  variant={auto1[s.id] ? 'primary' : 'secondary'}
+                  label={autoLabel(t, auto1[s.id])}
+                  variant={(auto1[s.id] ?? 0) > 0 ? 'primary' : 'secondary'}
                   onPress={() => toggleAuto($, s)}
                 />
               </Box>
-              {auto1[s.id] !== undefined && note1[s.id] && (
+              {(auto1[s.id] ?? 0) > 0 && note1[s.id] && (
                 <Text dimColor wrap="truncate-end">
                   {note1[s.id]}
                 </Text>
