@@ -15,6 +15,7 @@ export type Session = {
   weekPct?: number
   fiveHourPct?: number
   cacheExpiresAt?: number
+  turnExpiresAt?: number
 }
 
 export type Month = {
@@ -39,6 +40,7 @@ declare module 'claude-code' {
       warming: Shaped<string[]>
       compact: Shaped<boolean>
       autoWarm: Shaped<Record<string, number>>
+      autoNote: Shaped<Record<string, string>>
     }
   }
 }

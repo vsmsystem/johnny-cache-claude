@@ -31,9 +31,13 @@ const compact = atom({ plugin: 'johnny-cache', key: 'compact' } as const, false,
 const autoWarm = atom({ plugin: 'johnny-cache', key: 'autoWarm' } as const, {}, {
   shape: 'auto-1',
 })
+const autoNote = atom({ plugin: 'johnny-cache', key: 'autoNote' } as const, {}, {
+  shape: 'note-1',
+})
 
 const AUTO_TIMES = 3
 const AUTO_BEFORE_MS = 4 * 60_000
+const AUTO_LOG_MAX = 300
 
 type Lang = 'en' | 'pt'
 
@@ -82,6 +86,11 @@ const TEXT = {
     autoOn: (t: string) => `"${t}": the cache will be warmed by itself up to ${AUTO_TIMES} times.`,
     autoOff: (t: string) => `"${t}": automatic warming off.`,
     autoDone: (t: string) => `"${t}": the ${AUTO_TIMES} automatic warmings are done; automatic warming off.`,
+    autoIn: (m: number) => `auto: next warming in ${m} min`,
+    autoNow: 'auto: warming now',
+    autoBusy: 'auto: waits for the session to stop',
+    autoNoDeadline: 'auto: no cache deadline known',
+    autoCold: 'auto: cache already cold, not warming',
     gitAdded: (p: string) => `"${p}" added to Source Control.`,
     gitRemoved: (p: string) => `"${p}" removed from this window.`,
     gitFailed: (r: string) => `Could not open in VS Code: ${r}`,
@@ -131,6 +140,11 @@ const TEXT = {
     autoOn: (t: string) => `"${t}": o cache vai ser aquecido sozinho até ${AUTO_TIMES} vezes.`,
     autoOff: (t: string) => `"${t}": aquecer sozinho desligado.`,
     autoDone: (t: string) => `"${t}": as ${AUTO_TIMES} aquecidas automáticas acabaram; aquecer sozinho desligado.`,
+    autoIn: (m: number) => `auto: próxima aquecida em ${m} min`,
+    autoNow: 'auto: aquecendo agora',
+    autoBusy: 'auto: espera a sessão parar',
+    autoNoDeadline: 'auto: sem prazo de cache conhecido',
+    autoCold: 'auto: cache já frio, não aquece',
     gitAdded: (p: string) => `"${p}" entrou no Controle do código-fonte.`,
     gitRemoved: (p: string) => `"${p}" saiu desta janela.`,
     gitFailed: (r: string) => `Não deu para abrir no VS Code: ${r}`,
@@ -507,6 +521,7 @@ async function refresh($: any): Promise<void> {
         weekPct: share?.week,
         fiveHourPct: share?.fiveHour,
         cacheExpiresAt: fresh?.cacheExpiresAt ?? read1.cacheExpiresAt,
+        turnExpiresAt: read1.cacheExpiresAt,
       })
     }
     sessions.sort((x, y) => Number(y.isThis) - Number(x.isThis))
@@ -574,25 +589,56 @@ async function warm($: any, s: Session): Promise<void> {
 async function autoTick($: any, sessions: Session[], now: number): Promise<void> {
   const auto = await read($, autoWarm)
   const ids = Object.keys(auto)
-  if (ids.length === 0) return
-  const t = TEXT[(await config($)).lang]
-  const busy = await read($, warming)
-  for (const id of ids) {
-    const s = sessions.find(x => x.id === id)
-    if (!s) {
-      await update($, autoWarm, a => without(a, id))
-      continue
+  const notes: Record<string, string> = {}
+  if (ids.length > 0) {
+    const t = TEXT[(await config($)).lang]
+    const busy = await read($, warming)
+    for (const id of ids) {
+      const s = sessions.find(x => x.id === id)
+      if (!s) {
+        await update($, autoWarm, a => without(a, id))
+        await autoLog($, { at: now, id, gone: true })
+        continue
+      }
+      const due = earliest(s.cacheExpiresAt, s.turnExpiresAt)
+      const left = due !== undefined ? due - now : undefined
+      let act = false
+      if (s.status !== 'idle') notes[id] = t.autoBusy
+      else if (busy.includes(id)) notes[id] = t.autoNow
+      else if (left === undefined) notes[id] = t.autoNoDeadline
+      else if (left <= 0) notes[id] = t.autoCold
+      else if (left > AUTO_BEFORE_MS) notes[id] = t.autoIn(Math.ceil((left - AUTO_BEFORE_MS) / 60_000))
+      else act = true
+      await autoLog($, {
+        at: now,
+        id,
+        status: s.status,
+        engine: s.cacheExpiresAt,
+        turn: s.turnExpiresAt,
+        left,
+        act,
+      })
+      if (!act) continue
+      notes[id] = t.autoNow
+      const remaining = (auto[id] ?? 1) - 1
+      if (remaining > 0) await update($, autoWarm, a => ({ ...a, [id]: remaining }))
+      else await update($, autoWarm, a => without(a, id))
+      await warm($, s)
+      if (remaining === 0) $.ui.toast(t.autoDone(s.title))
     }
-    const left = s.cacheExpiresAt !== undefined ? s.cacheExpiresAt - now : undefined
-    if (s.status !== 'idle' || busy.includes(id) || left === undefined || left <= 0 || left > AUTO_BEFORE_MS) {
-      continue
-    }
-    const remaining = (auto[id] ?? 1) - 1
-    if (remaining > 0) await update($, autoWarm, a => ({ ...a, [id]: remaining }))
-    else await update($, autoWarm, a => without(a, id))
-    await warm($, s)
-    if (remaining === 0) $.ui.toast(t.autoDone(s.title))
   }
+  await update($, autoNote, () => notes)
+}
+
+function earliest(...values: (number | undefined)[]): number | undefined {
+  const known = values.filter((v): v is number => v !== undefined)
+
+  return known.length > 0 ? Math.min(...known) : undefined
+}
+
+async function autoLog($: any, entry: Record<string, unknown>): Promise<void> {
+  const log = ((await $.store.get('autoLog')) as Record<string, unknown>[] | undefined) ?? []
+  await $.store.set('autoLog', [...log, entry].slice(-AUTO_LOG_MAX))
 }
 
 function without(a: Record<string, number>, id: string): Record<string, number> {
@@ -848,6 +894,7 @@ export const register: Register = on => {
     const p = await read($, panel)
     const warm1 = await read($, warming)
     const auto1 = await read($, autoWarm)
+    const note1 = await read($, autoNote)
     const now = await $.clock.now()
     const cfg = await config($)
     const t = TEXT[cfg.lang]
@@ -982,6 +1029,11 @@ export const register: Register = on => {
                       />
                     </Box>
                   }
+                  {auto1[s.id] !== undefined && note1[s.id] && (
+                    <Text dimColor wrap="truncate-end">
+                      {note1[s.id]}
+                    </Text>
+                  )}
                 </Box>
               )
             })}
@@ -1110,7 +1162,18 @@ export const register: Register = on => {
                   />
                 )}
                 {showWarm && <Button key={`warm-${s.id}`} label={t.warm} onPress={() => warm($, s)} />}
+                <Button
+                  key={`auto-${s.id}`}
+                  label={auto1[s.id] ? `☑ ${t.auto(auto1[s.id] ?? 0)}` : `☐ ${t.auto(AUTO_TIMES)}`}
+                  variant={auto1[s.id] ? 'primary' : 'secondary'}
+                  onPress={() => toggleAuto($, s)}
+                />
               </Box>
+              {auto1[s.id] !== undefined && note1[s.id] && (
+                <Text dimColor wrap="truncate-end">
+                  {note1[s.id]}
+                </Text>
+              )}
             </Box>
           )
         })}
