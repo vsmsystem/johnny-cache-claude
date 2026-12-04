@@ -39,7 +39,9 @@ const AUTO_TIMES = 3
 const AUTO_BEFORE_MS = 4 * 60_000
 const AUTO_LOG_MAX = 300
 const WARM_GIVE_UP_MS = 3 * 60_000
+const WARM_LOG_MAX = 500
 const warmSentAt = new Map<string, number>()
+let autoMerged = false
 
 type Lang = 'en' | 'pt'
 
@@ -572,10 +574,14 @@ async function refresh($: any): Promise<void> {
   }
 }
 
-async function warm($: any, s: Session): Promise<void> {
+async function warm($: any, s: Session, kind: 'manual' | 'auto' = 'manual'): Promise<void> {
   const t = TEXT[(await config($)).lang]
-  warmSentAt.set(s.id, await $.clock.now())
+  const now = await $.clock.now()
+  const by = await $.session.id()
+  warmSentAt.set(s.id, now)
   await update($, warming, ids => [...ids.filter(i => i !== s.id), s.id])
+  let ok = true
+  let reason: string | undefined
   try {
     if (s.isThis) {
       await $.prompt.submit({ text: t.warmMsg })
@@ -583,6 +589,8 @@ async function warm($: any, s: Session): Promise<void> {
     } else {
       const r = await $.session.send({ to: { sessionId: s.id }, text: t.warmMsg })
       if (r?.isDelivered === false) {
+        ok = false
+        reason = String(r.reason)
         $.ui.toast(t.warmFailed(s.title, r.reason))
         await update($, warming, ids => ids.filter(i => i !== s.id))
       } else {
@@ -590,23 +598,56 @@ async function warm($: any, s: Session): Promise<void> {
       }
     }
   } catch (err) {
-    $.ui.toast(t.warmFailed(s.title, String(err).slice(0, 120)))
+    ok = false
+    reason = String(err).slice(0, 120)
+    $.ui.toast(t.warmFailed(s.title, reason))
     await update($, warming, ids => ids.filter(i => i !== s.id))
   }
+  await appendStore($, 'warmLog', { at: now, id: s.id, title: s.title, kind, by, ok, reason }, WARM_LOG_MAX)
+}
+
+async function sharedAuto($: any): Promise<Record<string, number>> {
+  const stored = ((await $.store.get('auto')) as Record<string, number> | undefined) ?? {}
+  if (autoMerged) return stored
+  autoMerged = true
+  const local = await read($, autoWarm)
+  const merged = { ...local, ...stored }
+  await $.store.set('auto', merged)
+
+  return merged
+}
+
+async function changeAuto($: any, fn: (a: Record<string, number>) => Record<string, number>): Promise<void> {
+  const next = fn(await sharedAuto($))
+  await $.store.set('auto', next)
+  await update($, autoWarm, () => next)
+}
+
+async function takeTurn($: any, id: string, now: number): Promise<boolean> {
+  const me = await $.session.id()
+  const key = `autoLock:${id}`
+  const lock = (await $.store.get(key)) as { by: string; at: number } | undefined
+  if (lock && lock.by !== me && now - lock.at < WARM_GIVE_UP_MS) return false
+  await $.store.set(key, { by: me, at: now })
+  const mine = (await $.store.get(key)) as { by: string } | undefined
+
+  return mine?.by === me
 }
 
 async function autoTick($: any, sessions: Session[], now: number): Promise<void> {
-  const auto = await read($, autoWarm)
+  const auto = await sharedAuto($)
+  await update($, autoWarm, () => auto)
   const ids = Object.keys(auto).filter(id => (auto[id] ?? 0) > 0)
   const notes: Record<string, string> = {}
   if (ids.length > 0) {
     const t = TEXT[(await config($)).lang]
     const busy = await read($, warming)
+    const me = await $.session.id()
     for (const id of ids) {
       const s = sessions.find(x => x.id === id)
       if (!s) {
-        await update($, autoWarm, a => without(a, id))
-        await autoLog($, { at: now, id, gone: true })
+        await changeAuto($, a => without(a, id))
+        await autoLog($, { at: now, id, by: me, gone: true })
         continue
       }
       const due = earliest(s.cacheExpiresAt, s.turnExpiresAt)
@@ -618,9 +659,14 @@ async function autoTick($: any, sessions: Session[], now: number): Promise<void>
       else if (left <= 0) notes[id] = t.autoCold
       else if (left > AUTO_BEFORE_MS) notes[id] = t.autoIn(Math.ceil((left - AUTO_BEFORE_MS) / 60_000))
       else act = true
+      if (act && !(await takeTurn($, id, now))) {
+        act = false
+        notes[id] = t.autoNow
+      }
       await autoLog($, {
         at: now,
         id,
+        by: me,
         status: s.status,
         engine: s.cacheExpiresAt,
         turn: s.turnExpiresAt,
@@ -629,9 +675,9 @@ async function autoTick($: any, sessions: Session[], now: number): Promise<void>
       })
       if (!act) continue
       notes[id] = t.autoNow
-      const remaining = (auto[id] ?? 1) - 1
-      await update($, autoWarm, a => ({ ...a, [id]: remaining }))
-      await warm($, s)
+      const remaining = Math.max(0, ((await sharedAuto($))[id] ?? 1) - 1)
+      await changeAuto($, a => ({ ...a, [id]: remaining }))
+      await warm($, s, 'auto')
       if (remaining === 0) $.ui.toast(t.autoDone(s.title))
     }
   }
@@ -645,8 +691,12 @@ function earliest(...values: (number | undefined)[]): number | undefined {
 }
 
 async function autoLog($: any, entry: Record<string, unknown>): Promise<void> {
-  const log = ((await $.store.get('autoLog')) as Record<string, unknown>[] | undefined) ?? []
-  await $.store.set('autoLog', [...log, entry].slice(-AUTO_LOG_MAX))
+  await appendStore($, 'autoLog', entry, AUTO_LOG_MAX)
+}
+
+async function appendStore($: any, key: string, entry: Record<string, unknown>, max: number): Promise<void> {
+  const log = ((await $.store.get(key)) as Record<string, unknown>[] | undefined) ?? []
+  await $.store.set(key, [...log, entry].slice(-max))
 }
 
 function autoLabel(t: { auto: (n: number) => string; autoSpent: string }, left: number | undefined): string {
@@ -663,12 +713,12 @@ function without(a: Record<string, number>, id: string): Record<string, number> 
 
 async function toggleAuto($: any, s: Session): Promise<void> {
   const t = TEXT[(await config($)).lang]
-  const auto = await read($, autoWarm)
+  const auto = await sharedAuto($)
   if ((auto[s.id] ?? 0) > 0) {
-    await update($, autoWarm, a => without(a, s.id))
+    await changeAuto($, a => without(a, s.id))
     $.ui.toast(t.autoOff(s.title))
   } else {
-    await update($, autoWarm, a => ({ ...a, [s.id]: AUTO_TIMES }))
+    await changeAuto($, a => ({ ...a, [s.id]: AUTO_TIMES }))
     $.ui.toast(t.autoOn(s.title))
   }
 }
