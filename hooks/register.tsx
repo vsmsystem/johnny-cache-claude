@@ -28,6 +28,12 @@ const warming = atom({ plugin: 'johnny-cache', key: 'warming' } as const, [], {
 const compact = atom({ plugin: 'johnny-cache', key: 'compact' } as const, false, {
   shape: 'compact-1',
 })
+const autoWarm = atom({ plugin: 'johnny-cache', key: 'autoWarm' } as const, {}, {
+  shape: 'auto-1',
+})
+
+const AUTO_TIMES = 3
+const AUTO_BEFORE_MS = 4 * 60_000
 
 type Lang = 'en' | 'pt'
 
@@ -72,6 +78,10 @@ const TEXT = {
     warmingThis: 'Warming this session’s cache.',
     warmingOther: (t: string) => `Warming the cache of "${t}".`,
     warmFailed: (t: string, r: string) => `Could not warm "${t}": ${r}`,
+    auto: (n: number) => `auto ${n}×`,
+    autoOn: (t: string) => `"${t}": the cache will be warmed by itself up to ${AUTO_TIMES} times.`,
+    autoOff: (t: string) => `"${t}": automatic warming off.`,
+    autoDone: (t: string) => `"${t}": the ${AUTO_TIMES} automatic warmings are done; automatic warming off.`,
     gitAdded: (p: string) => `"${p}" added to Source Control.`,
     gitRemoved: (p: string) => `"${p}" removed from this window.`,
     gitFailed: (r: string) => `Could not open in VS Code: ${r}`,
@@ -117,6 +127,10 @@ const TEXT = {
     warmingThis: 'Aquecendo o cache desta sessão.',
     warmingOther: (t: string) => `Aquecendo o cache de "${t}".`,
     warmFailed: (t: string, r: string) => `Não deu para aquecer "${t}": ${r}`,
+    auto: (n: number) => `auto ${n}×`,
+    autoOn: (t: string) => `"${t}": o cache vai ser aquecido sozinho até ${AUTO_TIMES} vezes.`,
+    autoOff: (t: string) => `"${t}": aquecer sozinho desligado.`,
+    autoDone: (t: string) => `"${t}": as ${AUTO_TIMES} aquecidas automáticas acabaram; aquecer sozinho desligado.`,
     gitAdded: (p: string) => `"${p}" entrou no Controle do código-fonte.`,
     gitRemoved: (p: string) => `"${p}" saiu desta janela.`,
     gitFailed: (r: string) => `Não deu para abrir no VS Code: ${r}`,
@@ -520,6 +534,7 @@ async function refresh($: any): Promise<void> {
       }
     }
     await update($, panel, () => ({ limits, month, sessions, updatedAt: now }))
+    await autoTick($, sessions, now)
   } catch (err) {
     const now = await $.clock.now()
     await update($, panel, p => ({
@@ -553,6 +568,47 @@ async function warm($: any, s: Session): Promise<void> {
   } catch (err) {
     $.ui.toast(t.warmFailed(s.title, String(err).slice(0, 120)))
     await update($, warming, ids => ids.filter(i => i !== s.id))
+  }
+}
+
+async function autoTick($: any, sessions: Session[], now: number): Promise<void> {
+  const auto = await read($, autoWarm)
+  const ids = Object.keys(auto)
+  if (ids.length === 0) return
+  const t = TEXT[(await config($)).lang]
+  const busy = await read($, warming)
+  for (const id of ids) {
+    const s = sessions.find(x => x.id === id)
+    if (!s) {
+      await update($, autoWarm, a => without(a, id))
+      continue
+    }
+    const left = s.cacheExpiresAt !== undefined ? s.cacheExpiresAt - now : undefined
+    if (s.status !== 'idle' || busy.includes(id) || left === undefined || left <= 0 || left > AUTO_BEFORE_MS) {
+      continue
+    }
+    const remaining = (auto[id] ?? 1) - 1
+    if (remaining > 0) await update($, autoWarm, a => ({ ...a, [id]: remaining }))
+    else await update($, autoWarm, a => without(a, id))
+    await warm($, s)
+    if (remaining === 0) $.ui.toast(t.autoDone(s.title))
+  }
+}
+
+function without(a: Record<string, number>, id: string): Record<string, number> {
+  const { [id]: _, ...rest } = a
+  return rest
+}
+
+async function toggleAuto($: any, s: Session): Promise<void> {
+  const t = TEXT[(await config($)).lang]
+  const auto = await read($, autoWarm)
+  if (auto[s.id]) {
+    await update($, autoWarm, a => without(a, s.id))
+    $.ui.toast(t.autoOff(s.title))
+  } else {
+    await update($, autoWarm, a => ({ ...a, [s.id]: AUTO_TIMES }))
+    $.ui.toast(t.autoOn(s.title))
   }
 }
 
@@ -791,6 +847,7 @@ export const register: Register = on => {
     const Svg = table.Svg
     const p = await read($, panel)
     const warm1 = await read($, warming)
+    const auto1 = await read($, autoWarm)
     const now = await $.clock.now()
     const cfg = await config($)
     const t = TEXT[cfg.lang]
@@ -898,7 +955,7 @@ export const register: Register = on => {
                     isWarm ? 1 - (left ?? 0) / CACHE_MS : 1,
                     isWarm ? COLOR_CACHE : COLOR_CACHE_COLD,
                   )}
-                  {(s.isOtherFolder || showWarm || !s.isThis) && (
+                  {
                     <Box flexDirection="row" columnGap={1} marginTop={1}>
                       {!s.isThis && (
                         <Button
@@ -917,8 +974,14 @@ export const register: Register = on => {
                         />
                       )}
                       {showWarm && <Button key={`warm-${s.id}`} label="↻" onPress={() => warm($, s)} />}
+                      <Button
+                        key={`auto-${s.id}`}
+                        label={auto1[s.id] ? `☑ ${t.auto(auto1[s.id] ?? 0)}` : `☐ ${t.auto(AUTO_TIMES)}`}
+                        variant={auto1[s.id] ? 'primary' : 'secondary'}
+                        onPress={() => toggleAuto($, s)}
+                      />
                     </Box>
-                  )}
+                  }
                 </Box>
               )
             })}

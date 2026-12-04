@@ -38,6 +38,7 @@ declare module 'claude-code' {
       panel: Shaped<Panel | null>
       warming: Shaped<string[]>
       compact: Shaped<boolean>
+      autoWarm: Shaped<Record<string, number>>
     }
   }
 }
