@@ -38,6 +38,8 @@ const autoNote = atom({ plugin: 'johnny-cache', key: 'autoNote' } as const, {}, 
 const AUTO_TIMES = 3
 const AUTO_BEFORE_MS = 4 * 60_000
 const AUTO_LOG_MAX = 300
+const WARM_GIVE_UP_MS = 3 * 60_000
+const warmSentAt = new Map<string, number>()
 
 type Lang = 'en' | 'pt'
 
@@ -531,7 +533,11 @@ async function refresh($: any): Promise<void> {
     await update($, warming, ids =>
       ids.filter(id => {
         const s = sessions.find(x => x.id === id)
-        return s !== undefined && s.status === 'idle'
+        if (s === undefined || s.status !== 'idle') return false
+        const sent = warmSentAt.get(id)
+        if (sent === undefined || now - sent > WARM_GIVE_UP_MS) return false
+        const due = earliest(s.cacheExpiresAt, s.turnExpiresAt)
+        return due === undefined || due - CACHE_MS < sent - 5_000
       }),
     )
 
@@ -568,6 +574,7 @@ async function refresh($: any): Promise<void> {
 
 async function warm($: any, s: Session): Promise<void> {
   const t = TEXT[(await config($)).lang]
+  warmSentAt.set(s.id, await $.clock.now())
   await update($, warming, ids => [...ids.filter(i => i !== s.id), s.id])
   try {
     if (s.isThis) {
